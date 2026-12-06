@@ -1,0 +1,37 @@
+# ~/.config/mislay/config.toml
+# Everything here is optional. Switches changed in the panel or with `mislay ctl set`
+# are kept in ~/.local/state/mislay/settings.json and win over this file.
+
+# Tapped on its own: converts the last word; again: converts it back; right after an
+# automatic correction: undoes it and leaves that word alone from then on.
+# With Shift: converts the selected text.
+# rightctrl, leftctrl, pause, scrolllock, menu, insert, rightmeta
+hotkey = "rightctrl"
+
+auto = true          # switch the layout after a space
+short_words = true   # also convert the short words before the corrected one
+spellcheck = true    # fix typos
+caution = "normal"   # low, normal, high
+
+min_word_length = 3
+spell_min_length = 5
+
+# Nothing is remembered or corrected in these windows.
+exclude_classes = ["org.keepassxc.KeePassXC", "KeePassXC", "1Password", "Bitwarden", "steam", "gamescope"]
+# Only the hotkey works in these. "*" at the end matches a prefix.
+auto_exclude_classes = ["kitty", "foot", "footclient", "alacritty", "org.wezfurlong.wezterm",
+  "com.mitchellh.ghostty", "xterm", "konsole", "org.gnome.ptyxis",
+  "code", "code-oss", "codium", "vscodium", "dev.zed.zed", "neovide", "jetbrains-*"]
+
+# Words that are never corrected, as typed on a US keyboard.
+exceptions = []
+
+history = true       # keep the last 10 corrections for the panel, in memory only
+ui_language = "auto" # panel language: auto, en, uk
+
+type_delay_ms = 6
+layout_switch_delay_ms = 60
+
+# Which language a layout types, if the default does not fit.
+[languages]
+# us = "de"

@@ -1,0 +1,40 @@
+{
+  "id": "mislay",
+  "name": "mislay",
+  "version": "0.4.0",
+  "author": "noname-wq <noname-wq@users.noreply.github.com>",
+  "description": "Keyboard layout and typo correction: current layout on the bar, settings, languages and recent corrections in the panel.",
+  "license": "MIT",
+  "official": false,
+  "hosts": [
+    "topbarGlyph"
+  ],
+  "entryPoints": {
+    "main": "service/Main.qml",
+    "content": "content/Widget.qml",
+    "panel": "content/Panel.qml"
+  },
+  "panel": {
+    "width": 320
+  },
+  "files": [
+    "service/strings.js"
+  ],
+  "capabilities": {
+    "densities": [
+      "glyph"
+    ]
+  },
+  "defaults": {
+    "host": "topbarGlyph",
+    "label": "mislay"
+  },
+  "dependencies": {
+    "commands": [
+      "mislay"
+    ]
+  },
+  "metadata": {
+    "settings": []
+  }
+}

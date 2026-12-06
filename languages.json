@@ -1,0 +1,152 @@
+{
+  "sources": {
+    "dictionaries": "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/",
+    "frequencies": "https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/"
+  },
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "layouts": [
+        "us",
+        "gb"
+      ],
+      "short": "a i an am as at be by do go he if in is it me my no of oh ok on or so to up us we hi ha yo",
+      "alphabet": "abcdefghijklmnopqrstuvwxyz'",
+      "dic": {
+        "path": "en/en_US.dic",
+        "size": 551762,
+        "sha256": "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647"
+      },
+      "aff": {
+        "path": "en/en_US.aff",
+        "size": 3205,
+        "sha256": "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e"
+      },
+      "freq": {
+        "path": "content/2018/en/en_50k.txt",
+        "size": 622749,
+        "sha256": "5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458"
+      }
+    },
+    {
+      "code": "uk",
+      "name": "Українська",
+      "layouts": [
+        "ua"
+      ],
+      "short": "я і й в у з а о та те ти ми ви не на до по за як це ця ці ну но ой ох де бо чи ще же ж б би во із зі од ні ок її їх їй ко",
+      "alphabet": "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'",
+      "dic": {
+        "path": "uk_UA/uk_UA.dic",
+        "size": 8919324,
+        "sha256": "2e5a9e67be63bdb089b3459addb5d71113319d13768e277bcae20f3cc1ad5a93"
+      },
+      "aff": {
+        "path": "uk_UA/uk_UA.aff",
+        "size": 211759,
+        "sha256": "2219dd15e9802adebc45722c60943b1472640260491af38dd3e43b07e75585e6"
+      },
+      "freq": {
+        "path": "content/2018/uk/uk_50k.txt",
+        "size": 887259,
+        "sha256": "881686fe66a168b79f6a9ee2f6cbbf944cfb12bfb7040913ef535cb29bd86ec9"
+      }
+    },
+    {
+      "code": "bg",
+      "name": "Български",
+      "layouts": [
+        "bg"
+      ],
+      "alphabet": "абвгдежзийклмнопрстуфхцчшщъьюяѝ",
+      "dic": {
+        "path": "bg_BG/bg_BG.dic",
+        "size": 1566331,
+        "sha256": "416f956a6e8f607565113eafc8bd35a4a5720df28c100b20e023845868b963cb"
+      },
+      "aff": {
+        "path": "bg_BG/bg_BG.aff",
+        "size": 58189,
+        "sha256": "cb6bfc56d6b1e70c812061086d7ec5ad6aaf6d35acd927a035f1cee0188ea477"
+      },
+      "freq": {
+        "path": "content/2018/bg/bg_50k.txt",
+        "size": 1004107,
+        "sha256": "b0faf13173216e0006ba548d57a621ae1df0fb3e888738df1b9ec09d210903c9"
+      }
+    },
+    {
+      "code": "el",
+      "name": "Ελληνικά",
+      "layouts": [
+        "gr"
+      ],
+      "alphabet": "αβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώϊϋΐΰ",
+      "dic": {
+        "path": "el_GR/el_GR.dic",
+        "size": 10125390,
+        "sha256": "e5b9b9c2cf05bbc59e03fe302b462dae85968f822f4fc219a8ed2879d6943720"
+      },
+      "aff": {
+        "path": "el_GR/el_GR.aff",
+        "size": 15647,
+        "sha256": "868dfe13ad7d34251915a745e44d38542831463d56e60732ba3a5bc1dcca582a"
+      },
+      "freq": {
+        "path": "content/2018/el/el_50k.txt",
+        "size": 1018575,
+        "sha256": "7ec8f6de52c38f36a04add5d1613b116aed576e10c5e3b40d0001e8572de978c"
+      }
+    },
+    {
+      "code": "pl",
+      "name": "Polski",
+      "layouts": [
+        "pl"
+      ],
+      "alphabet": "abcdefghijklmnopqrstuvwxyząćęłńóśźż",
+      "dic": {
+        "path": "pl_PL/pl_PL.dic",
+        "size": 5252096,
+        "sha256": "c0848440599eb88e5aca500418d5f389e562ec2c157b63dbe39d354658ffba49"
+      },
+      "aff": {
+        "path": "pl_PL/pl_PL.aff",
+        "size": 257542,
+        "sha256": "82973651651aa930335c865b339b98db376ca3dbf3a661b70b9eeb71fdf41dca"
+      },
+      "freq": {
+        "path": "content/2018/pl/pl_50k.txt",
+        "size": 676499,
+        "sha256": "50bf8d30d1ed4f5cedceb3e40e74d793ec6bec0f16d9f3dd0a2c9e313402e10f"
+      }
+    },
+    {
+      "code": "de",
+      "name": "Deutsch",
+      "layouts": [
+        "de",
+        "at"
+      ],
+      "capital_nouns": true,
+      "compounds": true,
+      "alphabet": "abcdefghijklmnopqrstuvwxyzäöüß",
+      "dic": {
+        "path": "de/de_DE_frami.dic",
+        "size": 4356903,
+        "sha256": "4ca3c958b0e5545910999bc246f668840bf8ede3df8e5e6790d05edd5a586c38"
+      },
+      "aff": {
+        "path": "de/de_DE_frami.aff",
+        "size": 19067,
+        "sha256": "646bf3333ac69c23e9d794533ee5241d6f755c359e8fe10a648f87613743d594"
+      },
+      "freq": {
+        "path": "content/2018/de/de_50k.txt",
+        "size": 662497,
+        "sha256": "d9e50546fd7e8b6fe6542a2b33c51d1331092b2a3916ec09f80d97856068705b"
+      }
+    }
+  ]
+}

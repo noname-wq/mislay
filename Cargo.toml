@@ -1,0 +1,21 @@
+[package]
+name = "mislay"
+version = "0.4.0"
+edition = "2021"
+description = "Automatic keyboard layout and typo correction for Hyprland"
+license = "MIT"
+repository = "https://github.com/noname-wq/mislay"
+keywords = ["hyprland", "wayland", "keyboard", "layout", "typo"]
+
+[dependencies]
+fst = "0.4"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+libc = "0.2"
+
+[profile.release]
+lto = true
+strip = true
+opt-level = 3

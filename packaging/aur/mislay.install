@@ -1,0 +1,8 @@
+post_install() {
+  echo "Add yourself to the input group, then reboot:"
+  echo "  sudo usermod -aG input \$USER"
+  echo "After that:"
+  echo "  mislay lang add en uk    (your languages, see: mislay lang list)"
+  echo "  systemctl --user enable --now mislay"
+  echo "  mislay check"
+}
