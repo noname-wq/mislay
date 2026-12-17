@@ -285,6 +285,17 @@ impl Layout {
     }
 }
 
+/// The keys behind a `canonical` name. None: it has something no key is called by.
+pub fn keys_of_canonical(name: &str) -> Option<Vec<Key>> {
+    static KEYS: std::sync::OnceLock<HashMap<String, Key>> = std::sync::OnceLock::new();
+    let keys = KEYS.get_or_init(|| {
+        // a letter is called the same with Shift; the plain key comes last and stays
+        let all = (2..=KEY_SPACE).flat_map(|code| [true, false].map(|shift| Key { code, shift, altgr: false }));
+        all.map(|k| (canonical(&[k]), k)).filter(|(c, _)| c != "§").collect()
+    });
+    name.chars().map(|c| keys.get(&c.to_string()).copied()).collect()
+}
+
 /// Layout-independent name of a key sequence: how it looks on a US keyboard, in lower case.
 pub fn canonical(keys: &[Key]) -> String {
     const ROWS: [(u16, &str); 4] = [(2, "1234567890-="), (16, "qwertyuiop[]"), (30, "asdfghjkl;'`"), (43, "\\zxcvbnm,./")];

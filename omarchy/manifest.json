@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "noname-wq.mislay",
+  "name": "mislay",
+  "version": "0.4.0",
+  "author": "noname-wq",
+  "description": "Keyboard layout and typo correction: status, settings and recent corrections",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "mislay",
+    "description": "Keyboard layout and typo correction: status, settings and recent corrections",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

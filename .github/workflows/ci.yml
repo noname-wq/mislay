@@ -17,6 +17,7 @@ jobs:
       - run: cargo build --release --locked
       - run: ./target/release/mislay lang add en uk el pl
       - run: cargo test --release --locked
+      - run: node --test tests/omarchy.test.mjs
       - run: |
           mkdir mislay
           cp target/release/mislay mislay.service 70-mislay.rules config.example.toml README.md LICENSE mislay/

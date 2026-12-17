@@ -109,6 +109,7 @@ impl Hyprland {
 
 /// The Hyprland events we care about.
 pub enum Event {
+    /// Another window is active now (its class); not sent when only the title changes.
     ActiveWindow(String),
     LayoutChanged,
     ConfigReloaded,
@@ -117,11 +118,15 @@ pub enum Event {
 pub struct EventReader {
     pub stream: UnixStream,
     buf: Vec<u8>,
+    /// From "activewindow"; the "activewindowv2" that follows tells which window it is.
+    class: String,
+    /// (address, class) of the active window, once known.
+    window: Option<(String, String)>,
 }
 
 impl EventReader {
     pub fn new(stream: UnixStream) -> EventReader {
-        EventReader { stream, buf: Vec::new() }
+        EventReader { stream, buf: Vec::new(), class: String::new(), window: None }
     }
 
     /// None: the socket was closed (Hyprland restarted).
@@ -141,7 +146,16 @@ impl EventReader {
             let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
             let (ev, payload) = line.split_once(">>").unwrap_or((&line, ""));
             match ev {
-                "activewindow" => out.push(Event::ActiveWindow(payload.split(',').next().unwrap_or("").to_string())),
+                "activewindow" => self.class = payload.split(',').next().unwrap_or("").to_string(),
+                // Hyprland repeats this pair whenever the title of the active window changes, which
+                // browsers and chats do all the time, also in the middle of a word
+                "activewindowv2" => {
+                    let window = Some((payload.to_string(), self.class.clone()));
+                    if self.window != window {
+                        self.window = window;
+                        out.push(Event::ActiveWindow(self.class.clone()));
+                    }
+                }
                 "activelayout" => out.push(Event::LayoutChanged),
                 "configreloaded" => out.push(Event::ConfigReloaded),
                 _ => {}

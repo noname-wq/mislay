@@ -41,6 +41,9 @@ pub struct Config {
     pub languages: HashMap<String, String>,
     /// Interface language of the panel: "auto" or a language code.
     pub ui_language: String,
+    /// Programs (lower case class) switched on or off in the panel, whatever the lists above say.
+    #[serde(skip)]
+    pub apps: HashMap<String, bool>,
     pub history: bool,
     pub type_delay_ms: u64,
     pub layout_switch_delay_ms: u64,
@@ -67,6 +70,7 @@ impl Default for Config {
             exceptions: Vec::new(),
             languages: HashMap::new(),
             ui_language: "auto".into(),
+            apps: HashMap::new(),
             history: true,
             type_delay_ms: 6,
             layout_switch_delay_ms: 60,
@@ -85,6 +89,7 @@ pub struct Overrides {
     pub caution: Option<Caution>,
     pub hotkey: Option<String>,
     pub ui_language: Option<String>,
+    pub apps: HashMap<String, bool>,
 }
 
 pub fn config_path() -> PathBuf {
@@ -127,6 +132,7 @@ pub fn apply(cfg: &mut Config, o: &Overrides) {
     if let Some(v) = o.short_words { cfg.short_words = v }
     if let Some(v) = o.caution { cfg.caution = v }
     if let Some(v) = &o.ui_language { cfg.ui_language = v.clone() }
+    cfg.apps = o.apps.clone();
     if let Some(v) = &o.hotkey {
         if crate::keymap::hotkey_code(v).is_some() {
             cfg.hotkey = v.clone();
@@ -134,11 +140,28 @@ pub fn apply(cfg: &mut Config, o: &Overrides) {
     }
 }
 
+fn load_overrides() -> Overrides {
+    std::fs::read_to_string(overrides_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn save_overrides(o: &Overrides) -> Result<(), String> {
+    std::fs::create_dir_all(state_dir()).map_err(|e| e.to_string())?;
+    std::fs::write(overrides_path(), serde_json::to_string_pretty(o).unwrap()).map_err(|e| e.to_string())
+}
+
+/// Switch corrections on or off in a program; None: as config.toml says.
+pub fn save_app(class: &str, on: Option<bool>) -> Result<(), String> {
+    let mut o = load_overrides();
+    let class = class.to_lowercase();
+    match on {
+        Some(on) => o.apps.insert(class, on),
+        None => o.apps.remove(&class),
+    };
+    save_overrides(&o)
+}
+
 pub fn save_override(key: &str, value: &str) -> Result<(), String> {
-    let mut o: Overrides = std::fs::read_to_string(overrides_path())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let mut o = load_overrides();
     let b = |v: &str| match v {
         "true" | "on" | "1" => Ok(true),
         "false" | "off" | "0" => Ok(false),
@@ -161,6 +184,5 @@ pub fn save_override(key: &str, value: &str) -> Result<(), String> {
         }
         _ => return Err(format!("unknown setting {key:?}")),
     }
-    std::fs::create_dir_all(state_dir()).map_err(|e| e.to_string())?;
-    std::fs::write(overrides_path(), serde_json::to_string_pretty(&o).unwrap()).map_err(|e| e.to_string())
+    save_overrides(&o)
 }

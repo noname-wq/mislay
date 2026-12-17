@@ -29,5 +29,20 @@ if command -v ryoku >/dev/null; then
   ryoku plugin add "$PWD/plugin" --bar --yes
 fi
 
+# The same for Omarchy.
+if command -v omarchy >/dev/null; then
+  omarchy plugin validate "$PWD/omarchy"
+  dest="$HOME/.config/omarchy/plugins/noname-wq.mislay"
+  if [ ! -d "$dest" ]; then
+    mkdir -p "$dest"
+    cp -r omarchy/. "$dest/"
+    omarchy-shell shell reloadPlugins >/dev/null 2>&1 || true
+  elif ! diff -rq omarchy "$dest" >/dev/null; then
+    cp -r omarchy/. "$dest/"
+    omarchy restart shell # it keeps the old code of a widget it has already loaded
+  fi
+  omarchy bar put noname-wq.mislay --section right || true
+fi
+
 echo
 "$HOME/.local/bin/mislay" lang list

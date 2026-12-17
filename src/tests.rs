@@ -362,3 +362,105 @@ fn hold_on_real_kernel() {
     assert_eq!(comp.read_keys().unwrap(), [(b, 1), (b, 0)]);
     assert!(!h.end());
 }
+
+#[test]
+fn title_change_keeps_the_word() {
+    use crate::hypr::{Event, EventReader};
+    use std::io::Write;
+    let (mut hypr, ours) = std::os::unix::net::UnixStream::pair().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    let mut r = EventReader::new(ours);
+    let mut classes = |text: &str| -> Vec<String> {
+        hypr.write_all(text.as_bytes()).unwrap();
+        let events = r.read().unwrap();
+        events.into_iter().filter_map(|e| if let Event::ActiveWindow(c) = e { Some(c) } else { None }).collect()
+    };
+    assert_eq!(classes("activewindow>>firefox,One\nactivewindowv2>>a1\n"), ["firefox"]);
+    // the same window with a new title, also with the pair split between reads
+    assert!(classes("activewindow>>firefox,(1) One, two\nactivewindowv2>>a1\n").is_empty());
+    assert!(classes("activewindow>>firefox,Three\n").is_empty());
+    assert!(classes("activewindowv2>>a1\n").is_empty());
+    // another window of the same program, no window, and back
+    assert_eq!(classes("activewindow>>firefox,One\nactivewindowv2>>b2\n"), ["firefox"]);
+    assert_eq!(classes("activewindow>>,\nactivewindowv2>>\n"), [""]);
+    assert_eq!(classes("activewindow>>firefox,One\nactivewindowv2>>b2\n"), ["firefox"]);
+}
+
+#[test]
+fn modifier_lost_with_its_keyboard() {
+    let mut t = T::new(0);
+    t.key(KEY_LEFTCTRL, 1); // the keyboard disconnects here: no release ever comes
+    t.e.keyboards_changed();
+    t.typ(0, "ghbdsn ");
+    assert_eq!(t.io.done, "привіт ");
+}
+
+#[test]
+fn missing_apostrophe() {
+    T::new(1).check(&[
+        (1, "здоровя ", "здоров'я "),
+        (1, "Сімя ", "Сім'я "),
+        (1, "компютер і звязок ", "комп'ютер і зв'язок "),
+        (1, "обєкт, память ", "об'єкт, пам'ять "),
+        (1, "моя нація свято цвях ", "моя нація свято цвях "),
+    ]);
+}
+
+#[test]
+fn touchpad() {
+    const TOUCH: u16 = 0x14a;
+    let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    // a palm right after a key, then a finger resting or scrolling
+    let mut t = T::new(0);
+    t.typ(0, "ghb");
+    t.e.on_pointer(TOUCH, 1);
+    t.e.on_pointer(TOUCH, 0);
+    pause(210);
+    t.e.on_pointer(TOUCH, 1);
+    t.e.on_pointer(0x145, 1);
+    pause(260);
+    t.e.on_pointer(TOUCH, 0);
+    t.typ(0, "dsn ");
+    assert_eq!(t.io.done, "привіт ");
+    // a tap and a click
+    for (code, wait) in [(TOUCH, 210), (0x110, 0)] {
+        let mut t = T::new(0);
+        t.typ(0, "ghbdsn");
+        pause(wait);
+        t.e.on_pointer(code, 1);
+        t.e.on_pointer(code, 0);
+        t.typ(0, " ");
+        assert_eq!(t.io.done, "ghbdsn ");
+    }
+}
+
+#[test]
+fn programs_and_pause() {
+    let mut t = T::new(0);
+    t.e.window_changed("Kitty");
+    t.e.window_changed("");
+    assert_eq!((t.e.app.as_str(), t.e.app_enabled("Kitty")), ("Kitty", false));
+    t.e.cfg.apps = [("kitty".to_string(), true), ("firefox".to_string(), false)].into();
+    assert!(t.e.app_enabled("Kitty") && !t.e.app_enabled("firefox") && t.e.app_enabled("chrome"));
+    t.e.window_changed("firefox");
+    t.typ(0, "ghbdsn ");
+    assert_eq!(t.io.done, "ghbdsn ");
+    t.e.pause(true, Some(std::time::Duration::ZERO));
+    assert!(t.e.paused);
+    t.e.end_pause();
+    assert!(!t.e.paused);
+    t.e.pause(true, None);
+    t.e.end_pause();
+    assert!(t.e.paused);
+}
+
+#[test]
+fn exceptions_are_readable() {
+    let mut t = T::new(0);
+    t.e.add_exception("ghbdsn".into());
+    t.e.add_exception("k.,k.".into());
+    t.e.add_exception("qwxz".into());
+    let list = t.e.exception_list();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert!(list.contains(&pair("ghbdsn", "привіт")) && list.contains(&pair("qwxz", "qwxz")), "{list:?}");
+}

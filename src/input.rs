@@ -4,7 +4,7 @@ use crate::keymap::{is_chord_mod, is_shift, is_typing_key, Key, KEY_BACKSPACE, K
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::io::AsRawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd};
 
 pub const VIRTUAL_NAME: &str = "mislay virtual keyboard";
 const EV_SYN: u16 = 0;
@@ -74,6 +74,28 @@ impl Device {
     /// Read all waiting key events as (code, value). Err: the device is gone.
     pub fn read_keys(&mut self) -> std::io::Result<Vec<(u16, i32)>> {
         read_keys(&self.file)
+    }
+}
+
+/// Wakes the daemon when something in /dev/input appears or gets its permissions from udev.
+pub struct Watcher {
+    pub file: File,
+}
+
+impl Watcher {
+    pub fn new() -> Option<Watcher> {
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        let dir = c"/dev/input";
+        (unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_CREATE | libc::IN_ATTRIB) } >= 0).then_some(Watcher { file })
+    }
+
+    pub fn drain(&mut self) {
+        let mut buf = [0u8; 4096];
+        while matches!(self.file.read(&mut buf), Ok(n) if n > 0) {}
     }
 }
 
