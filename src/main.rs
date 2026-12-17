@@ -26,6 +26,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// How long Hyprland needs to take in a new keyboard.
+const RESTORE_LAYOUT_MS: u64 = 300;
+
 static STOP: AtomicBool = AtomicBool::new(false);
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 
@@ -52,7 +55,8 @@ mislay lang remove CODE
 mislay lang test CODE [LAYOUT]   measure correction quality against English
 
 mislay ctl status|watch          state as JSON; watch prints every change
-mislay ctl pause|resume|toggle
+mislay ctl pause [MINUTES]|resume|toggle
+mislay ctl app on|off [CLASS]    automatic corrections in a program, by default the current one
 mislay ctl set auto|spellcheck|short_words true|false
 mislay ctl set caution low|normal|high
 mislay ctl set hotkey rightctrl|leftctrl|pause|scrolllock|menu|insert|rightmeta
@@ -311,11 +315,12 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
         return Err("already running".into());
     }
     let mut engine = Engine::new(config::load(&cfg_path)?, load_exceptions());
+    let hypr = hypr::Hyprland::new();
+    let idx = hypr.active_index(); // before our keyboard appears: it starts in the first layout and becomes the main one
     let vk = VirtualKeyboard::create().map_err(|e| format!("/dev/uinput: {e} (see: mislay check)"))?;
-    let mut io = RealIo { vk, hypr: hypr::Hyprland::new(), hold: None };
+    let mut io = RealIo { vk, hypr, hold: None };
     reload(&mut engine, &io);
-    let idx = engine.current_layout(&mut io);
-    io.hypr.set_layout(idx); // the new virtual keyboard starts in the first layout
+    engine.set_layout(&mut io, idx);
     engine.window_changed(&io.hypr.active_class());
 
     unsafe {
@@ -333,6 +338,12 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
     let mut events = io.hypr.events().map(hypr::EventReader::new);
     let mut clients: Vec<Client> = Vec::new();
     let mut last_scan = Instant::now() - Duration::from_secs(10);
+    let mut watcher = input::Watcher::new();
+    let mut rescan = false; // something changed: do not wait for the regular scan
+    let mut started = false;
+    // Hyprland gives a reconnected keyboard the first layout; bring back the one in use before.
+    let mut lost_layout: Option<usize> = None;
+    let mut restore_at: Option<Instant> = None;
     let mut last_status = String::new();
 
     let names: Vec<&str> = engine.layouts.iter().map(|l| l.name.as_str()).collect();
@@ -341,14 +352,24 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
     log(&format!("running: layouts {names:?}, languages {langs:?}, hotkey {}", engine.cfg.hotkey));
 
     while !STOP.load(Ordering::Relaxed) {
-        if last_scan.elapsed() > Duration::from_secs(3) {
+        let regular = last_scan.elapsed() > Duration::from_secs(3);
+        if regular || rescan {
+            rescan = false;
             for (path, kind) in input::find_devices() {
                 if !devices.contains_key(&path) {
                     match Device::open(&path, kind) {
                         Ok(d) => {
                             vlog(&format!("listening to {kind:?} {path}"));
                             devices.insert(path, d);
+                            if started && kind == Kind::Keyboard {
+                                engine.keyboards_changed();
+                                if lost_layout.is_some() {
+                                    restore_at = Some(Instant::now() + Duration::from_millis(RESTORE_LAYOUT_MS));
+                                }
+                            }
                         }
+                        // a new device belongs to root until udev gets to it; that wakes us again
+                        Err(e) if !regular => vlog(&format!("cannot open {path} yet: {e}")),
                         Err(e) => log(&format!("cannot open {path}: {e}")),
                     }
                 }
@@ -356,12 +377,19 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
             if events.is_none() {
                 events = io.hypr.events().map(hypr::EventReader::new);
             }
+            started = true;
             last_scan = Instant::now();
+        }
+        if restore_at.is_some_and(|t| Instant::now() >= t) {
+            restore_at = None;
+            if let Some(idx) = lost_layout.take() {
+                engine.set_layout(&mut io, idx);
+            }
         }
 
         // poll
         let mut fds: Vec<libc::pollfd> = Vec::new();
-        let mut tags: Vec<(u8, String)> = Vec::new(); // 0 device, 1 hypr, 2 listener, 3 client
+        let mut tags: Vec<(u8, String)> = Vec::new(); // 0 device, 1 hypr, 2 listener, 3 client, 4 /dev/input
         for (path, d) in &devices {
             fds.push(libc::pollfd { fd: d.file.as_raw_fd(), events: libc::POLLIN, revents: 0 });
             tags.push((0, path.clone()));
@@ -372,11 +400,19 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
         }
         fds.push(libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 });
         tags.push((2, String::new()));
+        if let Some(w) = &watcher {
+            fds.push(libc::pollfd { fd: w.file.as_raw_fd(), events: libc::POLLIN, revents: 0 });
+            tags.push((4, String::new()));
+        }
         for (i, c) in clients.iter().enumerate() {
             fds.push(libc::pollfd { fd: c.stream.as_raw_fd() as RawFd, events: libc::POLLIN, revents: 0 });
             tags.push((3, i.to_string()));
         }
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, if installer.active() { 300 } else { 2000 }) };
+        let mut timeout = if installer.active() { 300 } else { 2000 };
+        if let Some(t) = restore_at {
+            timeout = timeout.min(t.saturating_duration_since(Instant::now()).as_millis() as i32 + 1);
+        }
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
         if n < 0 {
             continue; // EINTR: check STOP
         }
@@ -389,10 +425,21 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
                 0 => {
                     let Some(dev) = devices.get_mut(id) else { continue };
                     match dev.read_keys() {
-                        Ok(keys) => feed(&mut engine, &mut io, dev.kind, keys),
+                        Ok(keys) => {
+                            if dev.kind == Kind::Keyboard && !keys.is_empty() && restore_at.is_none() {
+                                lost_layout = None; // typing goes on elsewhere, with a layout of its own
+                            }
+                            feed(&mut engine, &mut io, dev.kind, keys);
+                        }
                         Err(_) => {
                             vlog(&format!("device {id} is gone"));
+                            if dev.kind == Kind::Keyboard {
+                                lost_layout = Some(engine.last_layout);
+                                restore_at = None;
+                                engine.keyboards_changed();
+                            }
                             devices.remove(id);
+                            rescan = true; // it may be back under the same name already
                         }
                     }
                 }
@@ -417,6 +464,12 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
                         clients.push(Client { stream: s, buf: Vec::new(), watch: false });
                     }
                 }
+                4 => {
+                    if let Some(w) = &mut watcher {
+                        w.drain();
+                    }
+                    rescan = true;
+                }
                 _ => {
                     let i: usize = id.parse().unwrap();
                     if !handle_client(&mut clients[i], &mut engine, &mut io, &cfg_path, &mut installer) {
@@ -428,6 +481,8 @@ fn run(cfg_path: PathBuf) -> Result<(), String> {
         for i in drop_clients.into_iter().rev() {
             clients.remove(i);
         }
+
+        engine.end_pause();
 
         if engine.has_ready() {
             run_held(&mut engine, &mut io, &mut devices);
@@ -461,8 +516,8 @@ fn feed(engine: &mut Engine, io: &mut RealIo, kind: Kind, keys: Vec<(u16, i32)>)
     for (code, value) in keys {
         if kind == Kind::Keyboard {
             engine.on_key(io, code, value);
-        } else if value == 1 {
-            engine.reset();
+        } else {
+            engine.on_pointer(code, value);
         }
     }
 }
@@ -520,6 +575,11 @@ fn status(engine: &mut Engine, io: &mut RealIo, installer: &Installer) -> serde_
         "caution": engine.cfg.caution,
         "hotkey": engine.cfg.hotkey,
         "ui_language": engine.cfg.ui_language,
+        "paused_until": engine.paused_until.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
+        "app": engine.app,
+        "app_enabled": engine.app_enabled(&engine.app),
+        "app_locked": engine.cfg.exclude_classes.contains(&engine.app.to_lowercase()), // only config.toml decides
+        "exception_list": engine.exception_list().into_iter().take(50).map(|(word, text)| serde_json::json!({"word": word, "text": text})).collect::<Vec<_>>(),
         "window": engine.window_class,
         "window_excluded": engine.excluded(),
         "history": engine.history,
@@ -552,17 +612,23 @@ fn handle_client(c: &mut Client, engine: &mut Engine, io: &mut RealIo, cfg_path:
                 c.watch = true;
                 Ok(())
             }
-            ["pause"] => {
-                engine.paused = true;
-                Ok(())
-            }
-            ["resume"] => {
-                engine.paused = false;
-                Ok(())
-            }
-            ["toggle"] => {
-                engine.paused = !engine.paused;
-                Ok(())
+            ["pause"] => Ok(engine.pause(true, None)),
+            ["pause", minutes] => match minutes.parse::<u64>() {
+                Ok(m @ 1..=1440) => Ok(engine.pause(true, Some(Duration::from_secs(m * 60)))),
+                _ => Err("pause: minutes, from 1 to 1440".into()),
+            },
+            ["resume"] => Ok(engine.pause(false, None)),
+            ["toggle"] => Ok(engine.pause(!engine.paused, None)),
+            ["app", state @ ("on" | "off"), class @ ..] => {
+                let class = if class.is_empty() { engine.app.clone() } else { class.join(" ") };
+                let on = *state == "on";
+                if class.is_empty() {
+                    Err("no program is active".into())
+                } else {
+                    config::save_app(&class, (on != engine.app_default(&class)).then_some(on))
+                        .and_then(|_| config::load(cfg_path))
+                        .map(|cfg| engine.set_config(cfg))
+                }
             }
             ["set", key, value] => config::save_override(key, value).and_then(|_| config::load(cfg_path)).map(|cfg| engine.set_config(cfg)),
             ["reload"] => config::load(cfg_path).map(|cfg| {

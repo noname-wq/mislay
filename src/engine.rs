@@ -73,7 +73,11 @@ pub struct Engine {
     pub repeat_delay: u128,
     pub exceptions: HashSet<String>,
     pub paused: bool,
+    /// The pause ends by itself at this time.
+    pub paused_until: Option<std::time::SystemTime>,
     pub window_class: String,
+    /// The last program that had a window in focus; stays while a panel or a menu is open.
+    pub app: String,
     pub history: VecDeque<Correction>,
     pub new_exceptions: Vec<String>, // to be saved to disk
     next_id: u64,
@@ -88,10 +92,14 @@ pub struct Engine {
     pending: Option<Action>,
     ready: Option<Action>,
     last_press: Option<(u16, std::time::Instant)>,
+    /// A finger is on the touchpad since then.
+    touched: Option<std::time::Instant>,
     pending_auto: Option<usize>,
     last_auto: Option<LastAuto>,
     last_spell: Option<LastSpell>,
     layout_idx: Option<usize>,
+    /// The layout seen last, also while `layout_idx` is being asked for again.
+    pub last_layout: usize,
     builtin: HashSet<&'static str>,
 }
 
@@ -104,7 +112,10 @@ impl Engine {
             repeat_delay: 600,
             exceptions,
             paused: false,
+            paused_until: None,
             window_class: String::new(),
+            app: String::new(),
+            touched: None,
             history: VecDeque::new(),
             new_exceptions: Vec::new(),
             next_id: 1,
@@ -123,6 +134,7 @@ impl Engine {
             last_auto: None,
             last_spell: None,
             layout_idx: None,
+            last_layout: 0,
             builtin: BUILTIN_EXCEPTIONS.split_whitespace().collect(),
         };
         e.set_config(cfg);
@@ -148,12 +160,14 @@ impl Engine {
     }
 
     pub fn current_layout(&mut self, io: &mut dyn Io) -> usize {
-        *self.layout_idx.get_or_insert_with(|| io.active_layout())
+        self.last_layout = *self.layout_idx.get_or_insert_with(|| io.active_layout());
+        self.last_layout
     }
 
-    fn set_layout(&mut self, io: &mut dyn Io, idx: usize) {
+    pub fn set_layout(&mut self, io: &mut dyn Io, idx: usize) {
         io.set_layout(idx);
         self.layout_idx = Some(idx);
+        self.last_layout = idx;
     }
 
     /// The installed language of a layout.
@@ -165,17 +179,53 @@ impl Engine {
         self.cfg.exclude_classes.contains(&self.window_class.to_lowercase())
     }
 
-    fn auto_allowed(&self) -> bool {
-        let cls = self.window_class.to_lowercase();
-        let blocked = self.cfg.auto_exclude_classes.iter().any(|p| match p.strip_suffix('*') {
+    /// Whether config.toml allows automatic corrections in this program.
+    pub fn app_default(&self, class: &str) -> bool {
+        let cls = class.to_lowercase();
+        !self.cfg.auto_exclude_classes.iter().any(|p| match p.strip_suffix('*') {
             Some(prefix) => cls.starts_with(prefix),
             None => &cls == p,
-        });
-        !blocked && !self.excluded() && !self.paused
+        })
+    }
+
+    /// The same with the choices made in the panel.
+    pub fn app_enabled(&self, class: &str) -> bool {
+        self.cfg.apps.get(&class.to_lowercase()).copied().unwrap_or_else(|| self.app_default(class))
+    }
+
+    fn auto_allowed(&self) -> bool {
+        self.app_enabled(&self.window_class) && !self.excluded() && !self.paused
+    }
+
+    /// Pause for good or for a while, or resume.
+    pub fn pause(&mut self, on: bool, length: Option<std::time::Duration>) {
+        self.paused = on;
+        self.paused_until = length.filter(|_| on).map(|d| std::time::SystemTime::now() + d);
+    }
+
+    pub fn end_pause(&mut self) {
+        if self.paused_until.is_some_and(|t| std::time::SystemTime::now() >= t) {
+            self.pause(false, None);
+        }
+    }
+
+    /// Words left alone that the panel can forget, with a readable form of each.
+    pub fn exception_list(&self) -> Vec<(String, String)> {
+        let mut words: Vec<&String> = self.exceptions.iter().filter(|w| !self.cfg.exceptions.contains(w)).collect();
+        words.sort();
+        let readable = |w: &str| {
+            let keys = keys_of_canonical(w)?;
+            let all: Vec<String> = self.layouts.iter().map(|l| l.render(&keys)).collect();
+            all.into_iter().find(|s| self.known(strip_edges(s)))
+        };
+        words.into_iter().map(|w| (w.clone(), readable(w).unwrap_or_else(|| w.clone()))).collect()
     }
 
     pub fn window_changed(&mut self, class: &str) {
         self.window_class = class.to_string();
+        if !class.is_empty() {
+            self.app = class.to_string();
+        }
         self.reset();
     }
 
@@ -187,6 +237,15 @@ impl Engine {
         self.pending_auto = None;
         self.last_auto = None;
         self.last_spell = None;
+    }
+
+    /// A keyboard came or went: keys may have been missed, and those held on it will never be released.
+    pub fn keyboards_changed(&mut self) {
+        self.held.clear();
+        self.hotkey_held = false;
+        self.tap_ok = false;
+        self.pending = None;
+        self.reset();
     }
 
     fn remember(&mut self, kind: &'static str, from: &str, to: &str, canonical: String) {
@@ -212,6 +271,30 @@ impl Engine {
         let w = c.canonical.clone();
         self.add_exception(w);
         true
+    }
+
+    // --------------------------------------------------------------- pointer
+
+    /// A click moves the cursor, so what was typed before it is forgotten. Fingers resting on a
+    /// touchpad or scrolling do not click; a short touch may be a tap, unless it comes right after
+    /// a key: then it is a palm.
+    pub fn on_pointer(&mut self, code: u16, value: i32) {
+        const BTN_TOUCH: u16 = 0x14a;
+        const TAP_MS: u128 = 250;
+        const PALM_MS: u128 = 200;
+        match (code, value) {
+            (0x110..=0x117, 1) => self.reset(),
+            (BTN_TOUCH, 1) => {
+                let palm = self.last_press.map_or(false, |(_, t)| t.elapsed().as_millis() < PALM_MS);
+                self.touched = (!palm).then(std::time::Instant::now);
+            }
+            (BTN_TOUCH, 0) => {
+                if self.touched.take().map_or(false, |t| t.elapsed().as_millis() <= TAP_MS) {
+                    self.reset();
+                }
+            }
+            _ => {}
+        }
     }
 
     // --------------------------------------------------------------- keys
@@ -621,14 +704,18 @@ impl Engine {
         let layout = &self.layouts[cur];
         let text = layout.render(word);
         let core = strip_edges(&text);
-        if core.chars().count() < self.cfg.spell_min_length || text.contains(UNKNOWN) || text.chars().any(|c| c.is_ascii_digit()) {
+        if text.contains(UNKNOWN) || text.chars().any(|c| c.is_ascii_digit()) {
             return false;
         }
-        if core.chars().skip(1).any(|c| c.is_uppercase()) || core.contains(URL_CHARS) || self.known(core) {
+        if core.chars().skip(1).any(|c| c.is_uppercase()) || core.contains(URL_CHARS) {
             return false;
         }
         let Some(lang) = self.lang(cur) else { return false };
-        let Some(fix) = spell::correct(&lang, core, layout, self.cfg.caution) else { return false };
+        let fix = spell::apostrophe(&lang, core).or_else(|| {
+            let long = core.chars().count() >= self.cfg.spell_min_length;
+            (long && !self.known(core)).then(|| spell::correct(&lang, core, layout, self.cfg.caution))?
+        });
+        let Some(fix) = fix else { return false };
         let fixed = apply_case(core, &fix);
         let lead = core.as_ptr() as usize - text.as_ptr() as usize;
         let now = format!("{}{}{} ", &text[..lead], fixed, &text[lead + core.len()..]);

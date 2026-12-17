@@ -57,7 +57,7 @@ mislay check
 
 mislay reads the keyboard through `/dev/input` and types through `/dev/uinput`, so your user must be in the `input` group. The installer prints the exact commands if something is missing.
 
-On a [Ryoku](plugin/README.md) desktop the installer also adds a bar widget with a settings panel.
+On a [Ryoku](plugin/README.md) desktop the installer also adds a bar widget with a settings panel; on [Omarchy](omarchy/) it adds a bar icon with settings and recent corrections.
 
 ## Settings
 
@@ -65,6 +65,8 @@ On a [Ryoku](plugin/README.md) desktop the installer also adds a bar widget with
 
 ```sh
 mislay ctl toggle            # pause or resume, handy as a Hyprland bind
+mislay ctl pause 15          # pause for 15 minutes
+mislay ctl app off           # no automatic corrections in the current program
 mislay ctl set caution high  # low, normal, high
 mislay ctl set spellcheck false
 ```
@@ -75,7 +77,7 @@ Automatic corrections are off in terminals and code editors by default. Password
 
 A program that reads your keyboard deserves suspicion, so here is all of it:
 
-- Keys are kept in memory only (at most 256) and forgotten at Enter, a click or a window change.
+- Keys are kept in memory only (at most 256) and forgotten at Enter, a click or tap, or a window change.
 - The last 10 corrections are kept in memory for the panel. Turn this off with `history = false`.
 - Written to disk: your settings, and words whose correction you undid (`~/.local/state/mislay/`).
 - The only network access is downloading languages when you ask.

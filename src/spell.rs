@@ -100,6 +100,20 @@ fn pick(d: &Language, cands: &HashSet<String>, typed: &str, min_ppm: f64, ratio:
     (best.0 >= min_ppm && best.0 >= ratio * second).then(|| best.1.clone())
 }
 
+/// A left out apostrophe: "здоровя" -> "здоров'я". It is written only before these letters, so a word
+/// that exists with it and not without it needs no further proof, however short or rare it is.
+pub fn apostrophe(d: &Language, word: &str) -> Option<String> {
+    let w = word.to_lowercase();
+    if d.get(&w).map_or(false, |e| e.in_dict) {
+        return None;
+    }
+    let mut found = w.char_indices().skip(1).filter(|(_, c)| "яюєї".contains(*c)).filter_map(|(i, _)| {
+        let fixed = format!("{}'{}", &w[..i], &w[i..]);
+        d.get(&fixed).filter(|e| e.in_dict && !e.nosuggest).map(|_| fixed)
+    });
+    found.next().filter(|_| found.next().is_none())
+}
+
 pub fn correct(d: &Language, word: &str, layout: &Layout, caution: Caution) -> Option<String> {
     let w = word.to_lowercase();
     if d.is_known(&w, KNOWN_PPM) {
